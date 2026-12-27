@@ -1,0 +1,13 @@
+,value
+Packages (nodes),3331
+Dependency links (edges),9516
+Avg. dependencies per package,2.86
+Max direct dependents,136
+Max dependencies of one package,177
+Packages with no dependents,951
+Packages with no dependencies,1097
+Longest dependency chain,17
+Is acyclic (DAG),False
+Largest cycle group (SCC size),5
+Median transitive dependents,1.0
+Max transitive dependents,377

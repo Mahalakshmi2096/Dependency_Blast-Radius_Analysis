@@ -1,0 +1,6 @@
+package,direct,transitive,max_depth,score
+ansi-regex,3,167,6,45.59
+mime-db,6,148,6,46.23
+is-unicode-supported,4,90,4,38.83
+escalade,3,87,4,38.08
+statuses,5,83,5,40.56

@@ -1,0 +1,6 @@
+"weights (reach, depth, direct)",Spearman vs default (packages with ≥1 dependent),Top-10 overlap
+"default (.5,.3,.2)",1.0,10
+equal,0.999,8
+"reach-heavy (.8,.1,.1)",0.999,9
+"depth-heavy (.2,.6,.2)",0.993,5
+"direct-heavy (.2,.2,.6)",0.974,6

@@ -1,0 +1,4 @@
+compared with,Spearman rho,p-value
+in-degree (direct dependents),0.922,0.0e+00
+transitive dependents,0.999,0.0e+00
+PageRank (dependency graph),0.905,0.0e+00

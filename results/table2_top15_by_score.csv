@@ -1,0 +1,16 @@
+package,direct,transitive,max_depth,score,reach_%
+debug,136,332,5,56.76,10.0
+ms,14,377,6,53.85,11.3
+minimatch,54,203,5,51.49,6.1
+chalk,129,182,4,51.17,5.5
+semver,132,200,3,50.04,6.0
+tslib,98,156,4,49.56,4.7
+picomatch,40,211,4,49.24,6.3
+lodash,102,151,3,47.69,4.5
+strip-ansi,18,165,5,47.6,5.0
+mime-types,27,140,5,47.55,4.2
+string-width,28,153,4,46.41,4.6
+entities,12,118,6,46.37,3.5
+commander,84,129,3,46.25,3.9
+mime-db,6,148,6,46.23,4.4
+zod,86,127,3,46.22,3.8

@@ -1,0 +1,98 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dependency Blast-Radius Mapper</title>
+<style>
+:root{--bg:#f6f7f9;--card:#fff;--ink:#1d2433;--mute:#5d6678;--line:#dfe3ea;--accent:#2f5fb3;--target:#d1342f}
+@media (prefers-color-scheme:dark){:root{--bg:#15181e;--card:#1e222a;--ink:#e8ebf1;--mute:#9aa3b5;--line:#323845;--accent:#6c9bf0;--target:#ff6b64}}
+*{box-sizing:border-box}body{margin:0;font:14px/1.45 system-ui,sans-serif;background:var(--bg);color:var(--ink)}
+header{padding:12px 18px;border-bottom:1px solid var(--line);background:var(--card);display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+h1{font-size:17px;margin:0 12px 0 0}
+input,select,button{font:inherit;padding:6px 10px;border:1px solid var(--line);border-radius:6px;background:var(--card);color:var(--ink)}
+button{cursor:pointer}button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+main{display:grid;grid-template-columns:1fr 340px;gap:12px;padding:12px;height:calc(100vh - 62px)}
+@media(max-width:900px){main{grid-template-columns:1fr;height:auto}#cy{height:60vh}}
+#cy{background:var(--card);border:1px solid var(--line);border-radius:8px;min-height:420px}
+aside{display:flex;flex-direction:column;gap:10px;overflow:auto}
+.card{background:var(--card);border:1px solid var(--line);border-radius:8px;padding:12px}
+.score{font-size:34px;font-weight:700}.band{display:inline-block;padding:1px 8px;border-radius:10px;background:var(--accent);color:#fff;font-size:12px;margin-left:6px;vertical-align:middle}
+.grid{display:grid;grid-template-columns:1fr 1fr;gap:6px 10px;margin-top:8px}.grid b{display:block;font-size:18px}.grid span{color:var(--mute);font-size:12px}
+.note{color:var(--mute);font-size:12px}.warn{border-left:3px solid #d99a1f}
+table{width:100%;border-collapse:collapse;font-size:13px}td,th{padding:3px 4px;text-align:left;border-bottom:1px solid var(--line)}tr.row{cursor:pointer}tr.row:hover{background:var(--bg)}
+#path{font-family:ui-monospace,monospace;font-size:12px;word-break:break-word}
+.legend i{display:inline-block;width:10px;height:10px;border-radius:50%;margin:0 4px 0 8px}
+</style></head><body>
+<header>
+  <h1>Dependency Blast-Radius Mapper</h1>
+  <input id="q" list="pk" placeholder="Search / select a package…" size="26"><datalist id="pk"></datalist>
+  <button class="primary" id="go">Analyze blast radius</button>
+  <select id="ds"><option value="">Load dataset…</option><option value="sample">Demo project (small)</option><option value="npm">npm sample (3,331 packages)</option></select>
+  <label class="note">or upload: <input type="file" id="file" accept=".csv,.json,.txt"></label>
+  <span class="note" id="meta"></span>
+</header>
+<main>
+  <div id="cy"></div>
+  <aside>
+    <div class="card" id="res"><b>How to use</b><p class="note">Pick a package and press “Analyze”. Arrows point from a package to the package it <i>depends on</i>. Packages that may be affected are highlighted; click one to see its dependency path to the selected package.</p>
+      <p class="note">Upload a <code>package.json</code>, <code>package-lock.json</code>, <code>requirements.txt</code>, a CSV (<code>package,depends_on</code>) or a JSON adjacency list.</p></div>
+    <div class="card warn note"><b>Please note:</b> the impact score is an <u>estimated, graph-based</u> indicator (reach, depth and direct dependents). It is <u>not</u> a confirmed security-risk probability, and affected packages are not proven vulnerable.</div>
+    <div class="card" id="pathbox" style="display:none"><b>Dependency path</b><div id="path"></div></div>
+    <div class="card" id="listbox" style="display:none"><b>Potentially affected packages</b><table id="list"></table></div>
+  </aside>
+</main>
+<script src="/static/cytoscape.min.js"></script>
+<script>
+let cy, GRAPH, LAST;
+const $ = id => document.getElementById(id);
+const palette = d => ["#f2a33a","#ec8433","#e0652e","#c94a2b","#a83a28","#862f25"][Math.min(d-1,5)];
+function style(){ const dark = matchMedia('(prefers-color-scheme: dark)').matches;
+  return [{selector:'node',style:{label:'data(id)','font-size':9,color:dark?'#e8ebf1':'#1d2433','background-color':dark?'#56627a':'#aab4c8',width:14,height:14,'text-valign':'bottom','text-margin-y':3}},
+  {selector:'edge',style:{width:1,'line-color':dark?'#4a5266':'#c3cad8','target-arrow-color':dark?'#4a5266':'#c3cad8','target-arrow-shape':'triangle','curve-style':'bezier','arrow-scale':.8}},
+  {selector:'.affected',style:{'background-color':'data(col)',width:18,height:18}},
+  {selector:'.target',style:{'background-color':'#d1342f',width:26,height:26,'font-weight':700,'font-size':11}},
+  {selector:'edge.onpath',style:{'line-color':'#2f5fb3','target-arrow-color':'#2f5fb3',width:2.5}},
+  {selector:'edge.chain',style:{'line-color':'#2f5fb3','target-arrow-color':'#2f5fb3',width:3.5}},
+  {selector:'node.chain',style:{'border-width':3,'border-color':'#2f5fb3'}},
+  {selector:'.faded',style:{opacity:.12}}]; }
+function draw(els, layout){ if(cy) cy.destroy(); cy = cytoscape({container:$('cy'),elements:els,style:style(),layout, wheelSensitivity:.25});
+  cy.on('tap','node',e=>{ if(e.target.hasClass('affected')) showPath(e.target.id()); }); }
+async function loadGraph(){ GRAPH = await (await fetch('/api/graph')).json();
+  $('pk').innerHTML = GRAPH.packages.slice(0,5000).map(p=>`<option value="${p}">`).join('');
+  $('meta').textContent = `${GRAPH.name}: ${GRAPH.n_nodes} packages, ${GRAPH.n_edges} links`;
+  if(GRAPH.full){ draw([...GRAPH.full.nodes.map(id=>({data:{id}})),...GRAPH.full.edges.map(([s,t])=>({data:{source:s,target:t}}))],{name:'cose',animate:false,nodeRepulsion:9000}); }
+  else { draw([], {name:'grid'}); }
+  $('listbox').style.display=$('pathbox').style.display='none'; }
+async function analyze(){ const pkg=$('q').value.trim(); if(!pkg) return;
+  const r = await fetch('/api/blast?pkg='+encodeURIComponent(pkg)); const d = await r.json();
+  if(d.error){ alert(d.error); return; } LAST=d;
+  const depth = {}; d.affected.forEach(a=>depth[a.name]=a.depth);
+  const names = new Set([d.target,...d.affected.map(a=>a.name)]);
+  const full = GRAPH.full;
+  let els;
+  if(full){ els=[...full.nodes.map(id=>({data:{id}})),...full.edges.map(([s,t])=>({data:{source:s,target:t}}))]; }
+  else { const E=new Set(d.edges.map(e=>e.join('\u0000')));
+    els=[...names].map(id=>({data:{id}})); d.edges.forEach(([s,t])=>els.push({data:{source:s,target:t}})); }
+  els.forEach(e=>{ const id=e.data.id; if(id===undefined) return; e.data.col = depth[id]? palette(depth[id]):''; e.classes = id===d.target?'target':(depth[id]?'affected':''); });
+  draw(els, full ? {name:'concentric',animate:false,minNodeSpacing:18,concentric:n=>n.id()===d.target?100:(depth[n.id()]?50-depth[n.id()]:0),levelWidth:()=>1}
+                 : {name:'breadthfirst',roots:'#'+CSS.escape(d.target),directed:false,circle:false,spacingFactor:names.size>80?0.55:1.1,animate:false});
+  if(full){ cy.nodes().forEach(n=>{ if(!names.has(n.id())) n.addClass('faded'); }); cy.edges().forEach(e=>{ if(!(names.has(e.source().id())&&names.has(e.target().id()))) e.addClass('faded'); }); }
+  d.edges.forEach(([s,t])=>{ const e=cy.edges(`[source="${s}"][target="${t}"]`); e.addClass('onpath'); });
+  $('res').innerHTML = `<b>${d.target}</b><div><span class="score">${d.score}</span><span class="note"> / 100</span><span class="band">${d.band} (top ${Math.max(0.1,100-d.percentile+(100/GRAPH.n_nodes)).toFixed(1)}%)</span></div>
+   <div class="note">Estimated graph-based impact score</div>
+   <div class="grid"><div><b>${d.n_affected}</b><span>potentially affected (transitive)</span></div><div><b>${d.n_direct}</b><span>direct dependents</span></div>
+   <div><b>${d.max_depth}</b><span>max propagation depth</span></div><div><b>${d.reach_pct}%</b><span>of all packages</span></div></div>
+   ${GRAPH.full?'':'<div class="note" style="margin-top:6px">Large graph: only the shortest dependency chains to the selected package are drawn.</div>'}
+   <div class="legend note" style="margin-top:8px">depth: ${[1,2,3,4,5,6].map(i=>`<i style="background:${palette(i)}"></i>${i}`).join('')} <i style="background:#d1342f"></i>selected</div>`;
+  $('listbox').style.display = d.n_affected? '':'none';
+  $('list').innerHTML = '<tr><th>Package</th><th>Depth</th></tr>'+d.affected.slice(0,300).map(a=>`<tr class="row" data-n="${a.name}"><td>${a.name}</td><td>${a.depth}</td></tr>`).join('')+(d.n_affected>300?`<tr><td colspan=2 class="note">…and ${d.n_affected-300} more (see CSV export)</td></tr>`:'');
+  document.querySelectorAll('tr.row').forEach(r=>r.onclick=()=>showPath(r.dataset.n));
+  $('pathbox').style.display='none'; }
+function showPath(n){ const a = LAST.affected.find(x=>x.name===n); if(!a) return;
+  cy.elements().removeClass('chain'); a.path.forEach((id,i)=>{ cy.getElementById(id).addClass('chain'); if(i) cy.edges(`[source="${a.path[i-1]}"][target="${id}"]`).addClass('chain'); });
+  $('path').textContent = a.path.join('  →  '); $('pathbox').style.display=''; }
+$('go').onclick=analyze; $('q').addEventListener('keydown',e=>{if(e.key==='Enter')analyze();});
+$('ds').onchange=async e=>{ if(!e.target.value) return; await fetch('/api/load/'+e.target.value,{method:'POST'}); e.target.value=''; $('res').innerHTML=''; await loadGraph(); };
+$('file').onchange=async e=>{ const f=e.target.files[0]; if(!f) return; const fd=new FormData(); fd.append('file',f);
+  const r=await (await fetch('/api/upload',{method:'POST',body:fd})).json(); if(r.error){alert(r.error);return;} $('res').innerHTML=''; await loadGraph(); };
+loadGraph();
+</script></body></html>
